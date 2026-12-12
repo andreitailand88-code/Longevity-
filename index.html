@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f8f7fb">
+<meta name="description" content="Личный дневник здоровья и активного долголетия">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="./icon-192.png">
+<link rel="manifest" href="./app.webmanifest">
+<link rel="stylesheet" href="./style.css">
+<title>Здоровье и активное долголетие 63+</title>
+<script type="module" src="./app.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#main">К содержимому</a>
+<div class="shell">
+  <aside class="sidebar">
+    <a class="brand" href="#home"><span class="logo" data-icon="heart"></span><span>Долголетие<span class="brand-number"> 63+</span><small>ЛИЧНЫЙ ДНЕВНИК</small></span></a>
+    <nav id="navigation" aria-label="Разделы"></nav>
+    <div class="sidebar-bottom">
+      <div class="privacy"><span data-icon="shield"></span><div><strong>Личные данные</strong><small>Хранятся на устройстве</small></div></div>
+      <div class="profile"><span class="avatar" data-icon="shield"></span><div><strong>Мой профиль</strong><small>Личный дневник</small></div></div>
+    </div>
+  </aside>
+  <main id="main">
+    <header class="top"><span id="today"></span><div class="top-actions"><button id="mode" class="mode"></button><button id="add" class="primary" data-action="entry"></button></div></header>
+    <div id="content"></div>
+    <footer><span>Здоровье и активное долголетие 63+ · 1.0</span><span>Здоровье и качество жизни — в приоритете</span></footer>
+  </main>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<p id="toast" role="status" aria-live="polite"></p>
+</body>
+</html>

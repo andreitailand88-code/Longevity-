@@ -1,0 +1,17 @@
+{
+  "id":"./",
+  "name":"Здоровье и активное долголетие 63+",
+  "short_name":"Долголетие 63+",
+  "description":"Личный дневник здоровья и активного долголетия",
+  "lang":"ru",
+  "start_url":"./",
+  "scope":"./",
+  "display":"standalone",
+  "background_color":"#f8f7fb",
+  "theme_color":"#f8f7fb",
+  "icons":[
+    {"src":"icon-192.png","type":"image/png","sizes":"192x192","purpose":"any"},
+    {"src":"icon-512.png","type":"image/png","sizes":"512x512","purpose":"any"},
+    {"src":"icon-maskable.png","type":"image/png","sizes":"512x512","purpose":"maskable"}
+  ]
+}
