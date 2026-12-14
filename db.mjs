@@ -61,3 +61,20 @@ export function restore(db,backup) {
     t.objectStore('settings').put(data.goals,'goals');
   });
 }
+
+export async function importWeights(db, entries) {
+  let added=0;
+  await write(db,['entries'],transaction=>{
+    const store=transaction.objectStore('entries');
+    for (const entry of entries) {
+      const request=store.get(entry.date);
+      request.onsuccess=()=>{
+        const current=request.result;
+        if (current?.weight!=null) return;
+        store.put({...current,...entry});
+        added++;
+      };
+    }
+  });
+  return added;
+}

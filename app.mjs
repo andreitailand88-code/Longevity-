@@ -1,3 +1,4 @@
+import {parseEufy} from './eufy.mjs';
 import * as database from './db.mjs';
 import {metrics,activities,intensities,dateKey,shift,demoData,report,validateBackup,csv,dailySeries} from './model.mjs';
 import {chart,hero,number,reading,dateLabel} from './view.mjs';
@@ -83,6 +84,7 @@ function dataPage() {
   return heading('Данные и настройки','Личные записи хранятся в этом браузере на этом устройстве.')+
     '<div class="tools-grid"><article class="panel"><h2>Экспорт CSV</h2><p class="subtle">Выгрузите личные измерения и тренировки в таблицу.</p>'+btn('Скачать CSV','csv','secondary','download')+'</article>'+
     '<article class="panel"><h2>Резервная копия</h2><p class="subtle">Сохраните личные записи и цели в файл JSON.</p>'+btn('Скачать JSON','backup','secondary','download')+'</article>'+
+    '<article class="panel"><h2>Импорт веса из EufyLife</h2><p class="subtle">Добавьте взвешивания из CSV в личный дневник. Вес, уже внесённый за день, сохранится.</p>'+btn('Выбрать CSV EufyLife','eufy')+'<input id="eufy-file" type="file" accept=".csv,text/csv" hidden></article>'+
     '<article class="panel"><h2>Восстановление</h2><p class="subtle">Замените текущие личные записи и цели данными из файла JSON.</p>'+btn('Выбрать файл','restore')+'<input id="restore-file" type="file" accept=".json,application/json" hidden></article>'+
     '<article class="panel"><h2>Режим просмотра</h2><p class="subtle">'+(isDemo?'Сейчас открыт демонстрационный дневник. Экспорт и восстановление используют личные записи.':'Сейчас открыт личный дневник. Демонстрационный пример хранится отдельно.')+'</p>'+btn(isDemo?'Открыть личный дневник':'Открыть демонстрацию','mode')+'</article>'+
     '<article class="panel"><h2>Установка приложения</h2><p class="subtle">На Android откройте меню Chrome и выберите «Установить приложение» или «Добавить на главный экран». В Windows 11 используйте пункт установки приложения в меню Chrome или Edge.</p><p id="offline-status" class="subtle"></p>'+
@@ -222,6 +224,32 @@ async function importFile(file) {
     notify(error instanceof SyntaxError?'Не удалось прочитать JSON.':error.message);
   }
 }
+async function importEufy(file) {
+  try {
+    if(file.size>10_000_000) throw new Error('Файл больше 10 МБ.');
+    const {profiles,skipped}=parseEufy(await file.text());
+    modal('Импорт веса из EufyLife',
+      '<label class="field">Член семьи<select id="eufy-profile" name="profile" required></select></label><p id="eufy-count" class="form-note" aria-live="polite"></p>',
+      async data=>{
+        const selected=profiles[Number(data.get('profile'))];
+        const count=await database.importWeights(db,selected.entries);
+        await updateReal();
+        if(isDemo) setMode(false);
+        return 'Добавлено: '+count+'. Дней с уже записанным весом: '+(selected.entries.length-count)+'.';
+      },'Импортировать');
+    const select=$('#eufy-profile');
+    if(profiles.length>1) select.add(new Option('Выберите свой профиль',''));
+    profiles.forEach(({name},index)=>select.add(new Option(name,String(index))));
+    const updateCount=()=>{
+      const selected=select.value===''?null:profiles[Number(select.value)];
+      $('#eufy-count').textContent=(selected?'Дней в файле для этого профиля: '+selected.entries.length+'. ':'')+
+        'За день берётся последнее взвешивание. Вес в дневнике сохраняется.'+
+        (skipped?' Не удалось прочитать строк: '+skipped+'.':'');
+    };
+    select.addEventListener('change',updateCount);
+    updateCount();
+  } catch(error) {notify(error.message);}
+}
 function updateOffline() {
   const element=$('#offline-status');
   if(element) element.textContent=navigator.serviceWorker?.controller?'Офлайн-режим готов.':'Офлайн-режим требует первого запуска по HTTPS.';
@@ -242,12 +270,14 @@ document.body.addEventListener('click',event=>{
     csv:()=>download('дневник-'+dateKey()+'.csv',csv(real),'text/csv;charset=utf-8'),
     backup:()=>download('копия-'+dateKey()+'.json',JSON.stringify(backupPayload(),null,2),'application/json'),
     restore:()=>$('#restore-file').click(),
+    eufy:()=>$('#eufy-file').click(),
     install:async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;render();}},
   };
   if (Object.hasOwn(actions,action)) actions[action]();
 });
 document.body.addEventListener('change',event=>{
   if(event.target.id==='chart-metric') {metric=event.target.value;render();$('#chart-metric').focus();}
+  if(event.target.id==='eufy-file'&&event.target.files[0]) {void importEufy(event.target.files[0]);event.target.value='';}
   if(event.target.id==='restore-file'&&event.target.files[0]) {void importFile(event.target.files[0]);event.target.value='';}
 });
 window.addEventListener('hashchange',()=>{if(real&&location.hash!=='#main'){render();window.scrollTo(0,0);}});
