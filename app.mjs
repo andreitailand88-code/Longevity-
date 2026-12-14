@@ -1,11 +1,12 @@
-import {parseEufy} from './eufy.mjs';
+import {dailyHistory,historyMetrics,parseEufy} from './eufy.mjs';
+import {addHistory,importForm,wireImport} from './import-view.mjs';
 import * as database from './db.mjs';
-import {metrics,activities,intensities,dateKey,shift,demoData,report,validateBackup,csv,dailySeries} from './model.mjs';
+import {metrics,activities,intensities,dateKey,shift,demoData,report,csv,dailySeries} from './model.mjs';
 import {chart,hero,number,reading,dateLabel} from './view.mjs';
 import {icon} from './icons.mjs';
 
 const $ = selector => document.querySelector(selector);
-const routes = {home:['Главная','home'],diary:['Дневник','diary'],workouts:['Тренировки','workout'],analytics:['Аналитика','chart'],goals:['Цели','target'],data:['Данные','data']};
+const routes = {home:['Главная','home'],diary:['Дневник','diary'],workouts:['Тренировки','workout'],analytics:['Аналитика','chart'],goals:['Цели','target'],data:['Импорт и резервные копии','data']};
 const cards = [
   ['weight','Вес','scale',''],['waist','Талия','waist','mint'],['sleep','Сон','moon','blue'],['pulse','Пульс покоя','heart','rose'],
   ['hrv','HRV','pulse',''],['wellbeing','Самочувствие','smile','mint'],['right','Правое колено','knee','blue'],['left','Левое колено','knee','rose'],
@@ -16,7 +17,9 @@ const active = () => isDemo ? demo : real;
 const route = () => Object.hasOwn(routes,location.hash.slice(1)) ? location.hash.slice(1) : 'home';
 const btn = (text,action,style='secondary',glyph='') => '<button class="'+style+'" data-action="'+action+'">'+(glyph ? icon(glyph):'')+text+'</button>';
 const heading = (title,description) => '<div class="page-heading"><h1>'+title+'</h1><p class="subtle">'+description+'</p></div>';
-const latest = key => active().entries.filter(x=>x.date<=dateKey()).findLast(x=>x[key]!=null);
+let personalDaily=[];
+const analyticalEntries=()=>isDemo?demo.entries:personalDaily;
+const latest = key => analyticalEntries().filter(x=>x.date<=dateKey()).findLast(x=>x[key]!=null);
 function notify(message) {
   $('#toast').textContent=message;
   clearTimeout(timer);
@@ -26,7 +29,7 @@ function metricCard([key,label,glyph,color]) {
   const record = latest(key);
   let note = record ? dateLabel(record.date) : 'Нет измерений';
   if (record && key === 'weight') {
-    const avg = dailySeries(active().entries,'weight',record.date,1)[0].average;
+    const avg = dailySeries(analyticalEntries(),'weight',record.date,1)[0].average;
     note = 'Среднее за 7 дней · '+reading(avg,'кг');
   }
   if (record && key === 'sleep' && record.sleepQuality != null) note = 'Оценка сна · '+reading(record.sleepQuality,'из 10');
@@ -52,7 +55,7 @@ function weekly(expanded=false) {
 }
 function home() {
   return hero+'<div class="section-head"><h2>Ключевые показатели</h2><small>Последние измерения</small></div><div class="metric-grid">'+cards.slice(0,4).map(metricCard).join('')+'</div>'+
-    '<div class="lower"><section class="panel">'+chart(active().entries,'weight',period,active().goals.first)+'</section>'+weekly()+'</div>'+
+    '<div class="lower"><section class="panel">'+chart(analyticalEntries(),'weight',period,active().goals.first)+'</section>'+weekly()+'</div>'+
     '<div class="section-head"><h2>Восстановление и самочувствие</h2></div><div class="metric-grid extra">'+cards.slice(4).map(metricCard).join('')+'</div>';
 }
 function journal(training) {
@@ -70,8 +73,8 @@ function journal(training) {
 }
 function analytics() {
   return heading('Аналитика','Просматривайте измерения и сравнивайте недели.')+
-    '<div class="stack"><section class="panel"><div class="chart-controls"><label class="field">Показатель<select id="chart-metric">'+Object.entries(metrics).map(([key,[label]])=>'<option value="'+key+'" '+(key===metric?'selected':'')+'>'+label+'</option>').join('')+'</select></label></div>'+
-    chart(active().entries,metric,period,active().goals.first)+'</section>'+weekly(true)+'</div>';
+    '<div class="stack"><section class="panel"><div class="chart-controls"><label class="field">Показатель<select id="chart-metric">'+Object.entries({...metrics,...historyMetrics}).map(([key,[label]])=>'<option value="'+key+'" '+(key===metric?'selected':'')+'>'+label+'</option>').join('')+'</select></label></div>'+
+    chart(analyticalEntries(),metric,period,active().goals.first)+'</section>'+weekly(true)+'</div>';
 }
 function goalsPage() {
   const {first,low,high}=active().goals;
@@ -81,11 +84,14 @@ function goalsPage() {
     '<article class="panel"><h2>Текущий вес</h2><div class="metric-value">'+reading(latest('weight')?.weight,'кг')+'</div><p class="subtle">Последнее измерение.</p></article></div><div class="section-head">'+btn('Изменить цели','goals','primary')+'</div>';
 }
 function dataPage() {
-  return heading('Данные и настройки','Личные записи хранятся в этом браузере на этом устройстве.')+
-    '<div class="tools-grid"><article class="panel"><h2>Экспорт CSV</h2><p class="subtle">Выгрузите личные измерения и тренировки в таблицу.</p>'+btn('Скачать CSV','csv','secondary','download')+'</article>'+
-    '<article class="panel"><h2>Резервная копия</h2><p class="subtle">Сохраните личные записи и цели в файл JSON.</p>'+btn('Скачать JSON','backup','secondary','download')+'</article>'+
-    '<article class="panel"><h2>Импорт веса из EufyLife</h2><p class="subtle">Добавьте взвешивания из CSV в личный дневник. Вес, уже внесённый за день, сохранится.</p>'+btn('Выбрать CSV EufyLife','eufy')+'<input id="eufy-file" type="file" accept=".csv,text/csv" hidden></article>'+
-    '<article class="panel"><h2>Восстановление</h2><p class="subtle">Замените текущие личные записи и цели данными из файла JSON.</p>'+btn('Выбрать файл','restore')+'<input id="restore-file" type="file" accept=".json,application/json" hidden></article>'+
+  return heading('Импорт и резервные копии','Личные записи хранятся в этом браузере на этом устройстве.')+
+    '<div class="tools-grid"><article class="panel"><h2>История EufyLife</h2><p class="subtle">Выберите один или два CSV. Файлы обрабатываются на устройстве.</p>'+
+    btn('Выбрать CSV EufyLife','eufy','primary')+'<input id="eufy-files-input" type="file" accept=".csv,text/csv" multiple hidden>'+
+    (real.eufy.last?'<p>'+btn('Отменить последний импорт','undo-eufy')+'</p>':'')+
+    (real.eufy.records.length?'<p class="subtle">Измерений: '+real.eufy.records.length+'</p><div data-history-list></div><button class="secondary" data-history-more>Показать ещё</button>':'')+'</article>'+
+    '<article class="panel"><h2>Экспорт CSV</h2><p class="subtle">Выгрузите личные измерения и тренировки в таблицу.</p>'+btn('Скачать CSV','csv','secondary','download')+'</article>'+
+    '<article class="panel"><h2>Резервная копия</h2><p class="subtle">Сохраните личные записи, историю EufyLife и цели в файл JSON. Храните резервные копии в защищённом месте.</p>'+btn('Скачать JSON','backup','secondary','download')+'<p>'+btn('Копия до последнего импорта','backup-before','secondary','download')+'</p></article>'+
+    '<article class="panel"><h2>Восстановление</h2><p class="subtle">Замените личный дневник, историю EufyLife и цели данными из файла JSON.</p>'+btn('Выбрать файл','restore')+'<input id="restore-file" type="file" accept=".json,application/json" hidden></article>'+
     '<article class="panel"><h2>Режим просмотра</h2><p class="subtle">'+(isDemo?'Сейчас открыт демонстрационный дневник. Экспорт и восстановление используют личные записи.':'Сейчас открыт личный дневник. Демонстрационный пример хранится отдельно.')+'</p>'+btn(isDemo?'Открыть личный дневник':'Открыть демонстрацию','mode')+'</article>'+
     '<article class="panel"><h2>Установка приложения</h2><p class="subtle">На Android откройте меню Chrome и выберите «Установить приложение» или «Добавить на главный экран». В Windows 11 используйте пункт установки приложения в меню Chrome или Edge.</p><p id="offline-status" class="subtle"></p>'+
     (installPrompt?btn('Установить','install','primary'):'')+'</article></div>';
@@ -102,6 +108,7 @@ function render() {
   const pages={home,diary:()=>journal(false),workouts:()=>journal(true),analytics,goals:goalsPage,data:dataPage};
   $('#content').innerHTML=pages[page]();
   if ($('#offline-status')) updateOffline();
+  if ($('#content [data-history-list]')) addHistory($('#content'),real.eufy.records);
 }
 function setMode(value) {
   isDemo=value;
@@ -141,7 +148,10 @@ function modal(title,body,apply,label='Сохранить',danger=false) {
 function demoNotice() {
   return isDemo?'<p class="form-note wide">Демонстрационная запись. Изменения действуют до перезагрузки страницы.</p>':'';
 }
-async function updateReal() { real=await database.load(db); }
+async function updateReal() {
+  real=await database.load(db);
+  personalDaily=dailyHistory(real.entries,real.eufy.records);
+}
 function numeric(data,key) { return data.get(key)==='' ? undefined : Number(data.get(key)); }
 function entryDialog(oldDate) {
   const date=oldDate??dateKey();
@@ -211,10 +221,9 @@ function backupPayload() {
 }
 async function importFile(file) {
   try {
-    if(file.size>10_000_000) throw new Error('Файл больше 10 МБ.');
     const raw=JSON.parse(await file.text());
-    const data=validateBackup(raw);
-    modal('Восстановить личный дневник?','<p>В файле '+data.entries.length+' записей измерений и '+data.workouts.length+' тренировок. Текущие личные записи и цели будут заменены.</p>',async ()=>{
+    const data=await database.validateFullBackup(raw);
+    modal('Восстановить личный дневник?','<p>В файле '+data.entries.length+' записей измерений, '+data.workouts.length+' тренировок и '+data.eufy.records.length+' измерений EufyLife. Текущие личные записи, история и цели будут заменены.</p>',async ()=>{
       await database.restore(db,raw);
       await updateReal();
       setMode(false);
@@ -224,32 +233,59 @@ async function importFile(file) {
     notify(error instanceof SyntaxError?'Не удалось прочитать JSON.':error.message);
   }
 }
-async function importEufy(file) {
+let importOpen=false, importBusy=false;
+async function openEufy(files) {
   try {
-    if(file.size>10_000_000) throw new Error('Файл больше 10 МБ.');
-    const {profiles,skipped}=parseEufy(await file.text());
-    modal('Импорт веса из EufyLife',
-      '<label class="field">Член семьи<select id="eufy-profile" name="profile" required></select></label><p id="eufy-count" class="form-note" aria-live="polite"></p>',
-      async data=>{
-        const selected=profiles[Number(data.get('profile'))];
-        const count=await database.importWeights(db,selected.entries);
+    if (files.length>2 || files.some(file=>file.size>10_000_000)) throw new Error('Выберите один или два CSV размером до 10 МБ каждый.');
+    const parsed=await Promise.all(files.map(async file=>{
+      let text;
+      try { text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()); }
+      catch { throw new Error('Не удалось прочитать CSV в кодировке UTF-8.'); }
+      return parseEufy(text);
+    }));
+    if (new Set(parsed.map(file=>file.type)).size!==parsed.length) throw new Error('Выберите один CSV веса и один CSV обхватов.');
+    const current=await database.load(db);
+    if ($('#dialog').open || route()!=='data') return;
+    importOpen=true;
+    let choose;
+    modal('Импорт истории EufyLife',importForm,async data=>{
+      const records=choose(data);
+      importBusy=true;
+      try {
+        await database.commitImport(db,current.eufy.revision,records,dateKey());
         await updateReal();
-        if(isDemo) setMode(false);
-        return 'Добавлено: '+count+'. Дней с уже записанным весом: '+(selected.entries.length-count)+'.';
-      },'Импортировать');
-    const select=$('#eufy-profile');
-    if(profiles.length>1) select.add(new Option('Выберите свой профиль',''));
-    profiles.forEach(({name},index)=>select.add(new Option(name,String(index))));
-    const updateCount=()=>{
-      const selected=select.value===''?null:profiles[Number(select.value)];
-      $('#eufy-count').textContent=(selected?'Дней в файле для этого профиля: '+selected.entries.length+'. ':'')+
-        'За день берётся последнее взвешивание. Вес в дневнике сохраняется.'+
-        (skipped?' Не удалось прочитать строк: '+skipped+'.':'');
-    };
-    select.addEventListener('change',updateCount);
-    updateCount();
-  } catch(error) {notify(error.message);}
+        if (isDemo) setMode(false);
+        return 'Импорт завершён. Сохранено измерений: '+records.length+'. Снимок до импорта доступен в разделе резервных копий.';
+      } finally {importBusy=false;}
+    },'Подтвердить импорт');
+    choose=wireImport($('#dialog'),parsed,current.eufy.records);
+  } catch(error) {
+    notify(error.message);
+  }
 }
+function undoEufy() {
+  const id=real.eufy.last?.id;
+  if (!id) return;
+  modal('Отменить последний импорт?','<p>Будут отменены изменения последней партии EufyLife. Записи, которые вы сделали вручную, сохранятся.</p>',async ()=>{
+    await database.undoImport(db,id);
+    await updateReal();
+    return 'Последний импорт отменён.';
+  },'Отменить импорт',true);
+}
+async function downloadPreImport() {
+  try {
+    const backup=await database.preImportBackup(db);
+    if (backup) download('до-импорта-'+backup.exportedOn+'.json',JSON.stringify(backup,null,2),'application/json');
+    else notify('Снимок появится после первого импорта.');
+  } catch { notify('Не удалось открыть снимок.'); }
+}
+$('#dialog').addEventListener('cancel',event=>{if(importBusy) event.preventDefault();});
+$('#dialog').addEventListener('close',()=>{
+  if (importOpen && !$('#dialog').open) {
+    $('#dialog').replaceChildren();
+    importOpen=false;
+  }
+});
 function updateOffline() {
   const element=$('#offline-status');
   if(element) element.textContent=navigator.serviceWorker?.controller?'Офлайн-режим готов.':'Офлайн-режим требует первого запуска по HTTPS.';
@@ -258,7 +294,7 @@ document.body.addEventListener('click',event=>{
   const button=event.target.closest('button');
   if(!button || !real) return;
   if(button.dataset.period) {
-    period=Number(button.dataset.period);
+    period=button.dataset.period==='all'?'all':Number(button.dataset.period);
     render();
     document.querySelector('[data-period="'+period+'"]')?.focus();
     return;
@@ -266,18 +302,23 @@ document.body.addEventListener('click',event=>{
   const [action,id,key]=(button.dataset.action??'').split(':');
   const actions={
     mode:()=>setMode(!isDemo),entry:()=>entryDialog(id),workout:()=>workoutDialog(id),goals:goalsDialog,
-    delete:()=>deleteDialog(id,key),close:()=>$('#dialog').close(),
+    delete:()=>deleteDialog(id,key),close:()=>{if(!importBusy) $('#dialog').close();},
     csv:()=>download('дневник-'+dateKey()+'.csv',csv(real),'text/csv;charset=utf-8'),
     backup:()=>download('копия-'+dateKey()+'.json',JSON.stringify(backupPayload(),null,2),'application/json'),
     restore:()=>$('#restore-file').click(),
-    eufy:()=>$('#eufy-file').click(),
+    eufy:()=>$('#eufy-files-input').click(),
+    'undo-eufy':undoEufy,
+    'backup-before':downloadPreImport,
     install:async()=>{if(installPrompt){await installPrompt.prompt();installPrompt=null;render();}},
   };
   if (Object.hasOwn(actions,action)) actions[action]();
 });
 document.body.addEventListener('change',event=>{
   if(event.target.id==='chart-metric') {metric=event.target.value;render();$('#chart-metric').focus();}
-  if(event.target.id==='eufy-file'&&event.target.files[0]) {void importEufy(event.target.files[0]);event.target.value='';}
+  if(event.target.id==='eufy-files-input' && event.target.files.length) {
+    void openEufy([...event.target.files]);
+    event.target.value='';
+  }
   if(event.target.id==='restore-file'&&event.target.files[0]) {void importFile(event.target.files[0]);event.target.value='';}
 });
 window.addEventListener('hashchange',()=>{if(real&&location.hash!=='#main'){render();window.scrollTo(0,0);}});
@@ -288,11 +329,10 @@ try {
   db=await database.openDatabase();
   await updateReal();
   render();
-} catch(error) {
+} catch {
   const message=document.createElement('p');
   message.textContent='Не удалось открыть локальное хранилище. Проверьте настройки браузера и перезагрузите страницу.';
   $('#content').append(message);
-  console.error(error);
 }
 if('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange',updateOffline);
